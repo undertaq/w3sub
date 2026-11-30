@@ -1,6 +1,6 @@
 # Witcher 3 Dual Subtitle Manager
 
-A Windows desktop app for generating and managing a two-language `.w3strings` update for **The Witcher 3: Wild Hunt — Remastered 5.00**.
+A Windows desktop app for generating and managing a two-language `.w3strings` update for **The Witcher 3: Wild Hunt — Remastered**.
 
 The window title shows the program build version.
 
@@ -38,7 +38,7 @@ The output is `dist/W3DualSubtitleManager.exe`. The build includes the app, Pyth
 
 At startup the app checks local Steam, GOG, and Epic install records, including Steam libraries/manifests, GOG registry records, and Epic manifests/registry records. It validates each candidate before showing it. If no candidate is found, or you want another copy, use **Browse** to select the game folder directly.
 
-The scanner checks the executable under `bin\x64_dx12` or `bin\x64` and accepts Remastered **5.0.x** executable versions (the 5.00 release). For example, the local Steam installation reports `5.0.0.1044392`. Language discovery uses only localized `.w3strings` files directly inside `content/content0`; files in other directories, including DLC and nested subdirectories, are ignored for language pairing and text generation. Whenever you select or browse to a folder, it rescans the executable version, store build when available, and language files. The language menus contain only codes found in `content/content0`. That directory must exist and be readable. Cutscene bundle discovery uses its separate scan of `content` and `dlc`.
+The scanner checks the executable under `bin\x64_dx12` or `bin\x64` and accepts Remastered **5.0.x** executable versions, including 5.02. For example, the local Steam installation reports `5.0.0.1044392`. Language discovery uses only localized `.w3strings` files directly inside `content/content0`; files in other directories, including DLC and nested subdirectories, are ignored for language pairing and text generation. Whenever you select or browse to a folder, it rescans the executable version, store build when available, and language files. The language menus contain only codes found in `content/content0`. That directory must exist and be readable. Cutscene bundle discovery uses its separate scan of `content` and `dlc`.
 
 When the language menus load, the app reads the active `TextLanguage` from the current user's `Documents\The Witcher 3\user.settings` (including a redirected Documents folder) and uses it as the default primary language when that resource is available. The secondary defaults to English when the primary is another language, or Chinese when the primary is English; if the preferred secondary is unavailable, the app chooses another installed language. Manual selections remain in place while the app is open; changing the primary only adjusts the secondary when both would otherwise match.
 
@@ -76,11 +76,13 @@ The opening recap was verified in game with its modified `.subs` and full `.usm`
 
 ## Install, modify, and uninstall
 
-- **Install** writes interactive `.w3strings` plus `content/bundles/movies.bundle` and `content/metadata.store` under `Mods/modW3DualSubtitleManager`. The game's base `content` and `DLC` files remain untouched. The manager checks that each target is new or already belongs to its active install before writing it.
+- **Install** writes interactive `.w3strings` plus `content/bundles/movies.bundle` and `content/metadata.store` under `Mods/modW3DualSubtitleManager`. Starting with the Remastered 5.02 PC build (`5.0.0.1145604`), it also installs a no-op WitcherScript file so the game mounts the subtitle mod. The game's base `content` and `DLC` files remain untouched. The manager checks that each target is new or already belongs to its active install before writing it.
 - **Modify install** updates the manager-mod overrides to match the new preview. Generation reads the unchanged base-game string resources.
 - **Uninstall** removes manager-mod files only when they still match the installed hashes. The base game files are left untouched.
 
 The app checks for a running Witcher 3 process before changing game files. It stores the game version and source-resource fingerprints at generation and install time, then compares them at startup and after a folder change. If source resources change after a game update, the preview is stale and must be regenerated. If an active install is stale, uninstall it safely before generating a replacement. A version metadata change with unchanged source resources is tracked separately from changed resource contents.
+
+If you already generated and installed a current preview on 5.02 with an older manager, use **Modify install** in v0.1.16 to add the load script to the existing mod.
 
 Historical generation records and manager-mod install manifests remain readable. A legacy classifier digest does not affect freshness or safe uninstall. Direct game-file installs are not managed by this version; restore those files through the game's storefront before using the manager.
 

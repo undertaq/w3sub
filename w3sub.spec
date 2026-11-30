@@ -9,6 +9,7 @@ a = Analysis(
     pathex=[str(project_root)],
     binaries=[],
     datas=[
+        (str(project_root / 'w3sub_app' / 'w3DualSubtitleManagerLoadMarker.ws'), 'w3sub_app'),
         (str(codec_docs / 'LICENSE'), 'w3sub_app/third_party/w3strings_codec'),
         (str(codec_docs / 'NOTICE.md'), 'w3sub_app/third_party/w3strings_codec'),
     ],

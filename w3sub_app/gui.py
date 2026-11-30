@@ -99,13 +99,6 @@ def _cutscene_summary_text(record: GenerationRecord) -> str:
     )
 
 
-def _generation_install_relative_paths(record: GenerationRecord) -> set[str]:
-    """Return every output path using the same relative names as the install manifest."""
-    targets = {install.mod_resource_target(relative) for relative in record.output_files}
-    targets.update(record.cutscene_package_files)
-    return targets
-
-
 def _progress_phase_text(update: ProgressUpdate) -> str:
     """Give the expensive bundle and streaming phases a clear user-facing label."""
     phase = update.phase
@@ -852,21 +845,16 @@ class W3DualSubtitleApp:
                          if snapshot and snapshot.generation_record else None)
         if snapshot and snapshot.generation_record:
             record = snapshot.generation_record
-            generated_install_paths = _generation_install_relative_paths(record)
+            target_hashes = install.install_target_hashes(record, snapshot.selected.game.version)
             freshness_label = (snapshot.generation_freshness.value.replace("_", " ")
                                if snapshot.generation_freshness else "unknown")
-            for relative, digest in sorted(record.output_hashes.items()):
-                target = snapshot.selected.game.root.joinpath(
-                    *Path(install.mod_resource_target(relative)).parts,
-                )
-                self.preview.insert("", "end", values=(f"{target} — {digest}",))
-            for relative, digest in sorted(record.cutscene_package_hashes.items()):
+            for relative, digest in sorted(target_hashes.items()):
                 target = snapshot.selected.game.root.joinpath(*Path(relative).parts)
                 self.preview.insert("", "end", values=(f"{target} — {digest}",))
             manifest = snapshot.manifest
             if manifest and manifest.active:
                 for relative, target_record in sorted(manifest.target_files.items()):
-                    if relative in generated_install_paths:
+                    if relative in target_hashes:
                         continue
                     target = snapshot.selected.game.root.joinpath(*Path(relative).parts)
                     label, digest = "REMOVE managed override", target_record.installed_sha256
@@ -1185,7 +1173,8 @@ class W3DualSubtitleApp:
         self._update_cutscene_space_note()
         self._render_generation_and_install()
         merge_summary = _merge_summary(record)
-        targets_count = len(record.output_files) + len(record.cutscene_package_files)
+        version = self.snapshot.selected.game.version if self.snapshot else record.game_version
+        targets_count = len(install.install_target_hashes(record, version))
         status_parts = [f"{targets_count:,} target files"]
         if merge_summary:
             status_parts.append(merge_summary)
@@ -1266,6 +1255,8 @@ class W3DualSubtitleApp:
         if not self.snapshot or not self.snapshot.generation_record:
             return
         record = self.snapshot.generation_record
+        reviewed_game = self.snapshot.selected.game
+        reviewed_targets = install.install_target_hashes(record, reviewed_game.version)
 
         def operation(progress_callback: ProgressCallback):
             game, state, manifest, _comparison = self._fresh_game_and_manifest(
@@ -1278,16 +1269,17 @@ class W3DualSubtitleApp:
             )
             if freshness not in (Freshness.CURRENT, Freshness.VERSION_METADATA_CHANGED_ONLY):
                 raise install.InstallError(f"Preview is {freshness.value}; regenerate before install")
+            if install.install_target_hashes(record, game.version) != reviewed_targets:
+                raise install.InstallError("Install targets changed after confirmation. Rescan and review them again.")
             result = install.install_generation(
                 game, record, state, progress_callback=progress_callback,
             )
             refreshed = ScannedGame(self.snapshot.selected.candidate, game)
-            completed = tuple(sorted(_generation_install_relative_paths(record)))
+            completed = tuple(sorted(result.target_files))
             return result, self._load_game_snapshot(refreshed, progress_callback), completed
 
-        root = self.snapshot.selected.game.root
-        relative_targets = _generation_install_relative_paths(record)
-        targets = tuple(str(root.joinpath(*Path(path).parts)) for path in relative_targets)
+        root = reviewed_game.root
+        targets = tuple(str(root.joinpath(*Path(path).parts)) for path in reviewed_targets)
         text = confirmation_text("Install", root, record.primary_language,
                                  record.secondary_language, targets)
         confirm_then_submit(
@@ -1303,6 +1295,8 @@ class W3DualSubtitleApp:
         if reviewed_manifest is None:
             return
         reviewed_signature = install_manifest_review_signature(reviewed_manifest)
+        reviewed_game = self.snapshot.selected.game
+        reviewed_targets = install.install_target_hashes(record, reviewed_game.version)
 
         def operation(progress_callback: ProgressCallback):
             game, _state, manifest, _comparison = self._fresh_game_and_manifest(
@@ -1316,17 +1310,17 @@ class W3DualSubtitleApp:
             )
             if freshness not in (Freshness.CURRENT, Freshness.VERSION_METADATA_CHANGED_ONLY):
                 raise install.InstallError(f"Preview is {freshness.value}; regenerate before Modify")
+            if install.install_target_hashes(record, game.version) != reviewed_targets:
+                raise install.InstallError("Install targets changed after confirmation. Rescan and review them again.")
             result = install.modify_install(
                 game, record, manifest, progress_callback=progress_callback,
             )
             refreshed = ScannedGame(self.snapshot.selected.candidate, game)
-            completed = tuple(sorted(_generation_install_relative_paths(record)
-                                     | set(manifest.target_files)))
+            completed = tuple(sorted(result.target_files.keys() | manifest.target_files.keys()))
             return result, self._load_game_snapshot(refreshed, progress_callback), completed
 
-        root = self.snapshot.selected.game.root
-        relative_targets = _generation_install_relative_paths(record)
-        relative_targets.update(reviewed_manifest.target_files)
+        root = reviewed_game.root
+        relative_targets = reviewed_targets.keys() | reviewed_manifest.target_files.keys()
         targets = tuple(str(root.joinpath(*Path(path).parts)) for path in relative_targets)
         text = confirmation_text("Modify", root, record.primary_language,
                                  record.secondary_language, targets)

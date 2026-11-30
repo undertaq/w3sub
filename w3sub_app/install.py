@@ -34,6 +34,8 @@ from .models import (
 INSTALL_MANIFEST_SCHEMA = 3
 MOD_ROOT = "Mods/modW3DualSubtitleManager"
 MOD_CONTENT = MOD_ROOT + "/content"
+LOAD_MARKER_SOURCE = Path(__file__).with_name("w3DualSubtitleManagerLoadMarker.ws")
+LOAD_MARKER_TARGET = MOD_CONTENT + "/scripts/local/" + LOAD_MARKER_SOURCE.name
 
 
 class InstallError(RuntimeError):
@@ -160,6 +162,7 @@ def _safe_relative(relative: str) -> tuple[str, ...]:
         }
         if (_is_mod_target(relative) and len(parts) > 3
                 and (suffix in {".subs", ".usm", ".w3strings"}
+                     or relative == LOAD_MARKER_TARGET
                      or relative.casefold() in package_targets)):
             return parts
     raise InstallError(f"Unsafe game target path: {relative!r}")
@@ -758,6 +761,8 @@ def _verified_outputs(record: GenerationRecord, game: GameInstallation, *,
                for relative, raw in record.output_files.items()}
     outputs.update({relative: Path(raw)
                     for relative, raw in record.cutscene_package_files.items()})
+    if _needs_load_marker(game.version):
+        outputs[LOAD_MARKER_TARGET] = LOAD_MARKER_SOURCE
     folded = [relative.casefold() for relative in outputs]
     if len(folded) != len(set(folded)):
         raise InstallError("Generation contains aliased install targets")
@@ -769,12 +774,22 @@ def _verified_outputs(record: GenerationRecord, game: GameInstallation, *,
     return outputs
 
 
-def _output_hashes(record: GenerationRecord) -> dict[str, str]:
-    return {
+def _needs_load_marker(version: GameVersion) -> bool:
+    # Starting with the 5.02 PC build, a loose script makes the game mount the
+    # otherwise asset-only subtitle mod. The marker overrides no game scripts.
+    return tuple(map(int, version.executable_version.split("."))) >= (5, 0, 0, 1145604)
+
+
+def install_target_hashes(record: GenerationRecord, version: GameVersion) -> dict[str, str]:
+    """List the files and digests the installer will publish for this game build."""
+    hashes = {
         **{mod_resource_target(relative): digest
            for relative, digest in record.output_hashes.items()},
-        **{relative: digest for relative, digest in record.cutscene_package_hashes.items()},
+        **record.cutscene_package_hashes,
     }
+    if _needs_load_marker(version):
+        hashes[LOAD_MARKER_TARGET] = _hash_file(LOAD_MARKER_SOURCE)
+    return hashes
 
 
 def _make_manifest(game: GameInstallation, record: GenerationRecord,
@@ -1277,7 +1292,7 @@ def install_generation(game: GameInstallation, generation_record: GenerationReco
         if any(not _is_mod_target(relative) for relative in outputs):
             raise InstallError("Generated outputs must be installed as manager-mod files")
         _validate_mod_inventory(root, None)
-        output_hashes = _output_hashes(generation_record)
+        output_hashes = install_target_hashes(generation_record, game.version)
         install_id = uuid.uuid4().hex
         if outputs:
             report_progress(progress_callback, "Install: preparing manager-mod targets", 0, len(outputs))
@@ -1432,7 +1447,7 @@ def modify_install(game: GameInstallation, generation_record: GenerationRecord,
         outputs = _verified_outputs(generation_record, game, progress_callback=progress_callback)
         if any(not _is_mod_target(relative) for relative in outputs):
             raise InstallError("Generated outputs must be installed as manager-mod files")
-        output_hashes = _output_hashes(generation_record)
+        output_hashes = install_target_hashes(generation_record, game.version)
         _validate_mod_inventory(_normalized_path(game.root), manifest)
         output_paths = set(outputs)
         old_paths = set(manifest.target_files)

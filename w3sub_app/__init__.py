@@ -1,4 +1,4 @@
 """Desktop manager for safe Witcher 3 dual-subtitle generation."""
 
-BUILD_VERSION = "0.1.15"
+BUILD_VERSION = "0.1.16"
 APP_VERSION = BUILD_VERSION

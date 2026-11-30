@@ -1,3 +1,4 @@
+import hashlib
 import os
 import json
 from dataclasses import replace
@@ -57,6 +58,28 @@ class InstallTests(unittest.TestCase):
             for path in paths:
                 path.write_bytes(encode(StringsFile(164, 0, ((1, language),), ((7, 1),))))
         self.converter = None
+
+    def test_modify_adds_and_uninstall_removes_502_load_script(self):
+        self.use_native_fixture()
+        record = generate(GenerationRequest(self.game, "en", "zh", MergeMode.DIALOGUE_ONLY,
+                                            include_cutscenes=False), self.state_root)
+        patched_game = replace(self.game, version=GameVersion("5.0.0.1145604", "26940956"))
+        script = "Mods/modW3DualSubtitleManager/content/scripts/local/w3DualSubtitleManagerLoadMarker.ws"
+        path = self.game_root / script
+
+        with patch.object(install, "_running_game_processes", return_value=()):
+            previous = install.install_generation(self.game, record, self.state_root)
+            self.assertFalse(path.exists())
+
+            updated = install.modify_install(patched_game, record, previous)
+            self.assertTrue(path.is_file(), "5.02 needs a loose script to load the subtitle mod")
+            loaded = install.load_install_manifest(self.state_root, self.game_root)
+            self.assertEqual(loaded, updated)
+            self.assertEqual(loaded.target_files[script].installed_sha256,
+                             hashlib.sha256(path.read_bytes()).hexdigest())
+
+            self.assertEqual(install.uninstall(patched_game, loaded).conflicts, ())
+            self.assertFalse(path.exists())
 
     def test_install_rejects_source_changed_after_freshness_before_backup(self):
         self.use_native_fixture()
